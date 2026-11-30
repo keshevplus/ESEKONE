@@ -22,7 +22,7 @@ After merge, verify the resulting `dev` SHA and its post-merge CI run. Deploy `d
 Neon is the selected managed PostgreSQL provider. Use separate Neon branches for ESEKONE `dev` and `production`; do not share live production customer data with development.
 
 For each branch:
-- API requests use `DATABASE_URL` with the Neon pooled endpoint and the restricted `esekone_app` role.
+- API requests use `DATABASE_URL` with the Neon pooled endpoint and the restricted `user` role (or `esekone_app` if consistently configured).
 - Schema migrations use `DATABASE_MIGRATION_URL` with the direct (unpooled) endpoint and the separate `esekone_migrator` role.
 - `DATABASE_APP_ROLE` must match the role used by `DATABASE_URL`.
 - Both endpoints must target the same database and branch within that environment.
@@ -45,6 +45,10 @@ After promotion, verify production health and confirm `dev` and `main` point to 
 
 ## Deployment cost controls
 
+- Keep one CI job per revision; cancel superseded runs and compile TypeScript only once during build. Backend tests still include PostgreSQL migrations and tenant isolation.
+- Keep expensive CodeQL and dependency review workflow manual; no paid AI reviews are required by these workflows. Required repository protections and security findings are not bypassed.
+- Retain dev post-merge verification and release-candidate checks. Do not rerun unchanged checks manually without a concrete failure or missing evidence. No production deployment until the release gates above pass.
+
 - Do not create a preview deployment for every feature-branch commit.
 - Keep CI independent from Vercel deployments.
 - Deploy only intentional `dev` integration releases and approved `main` production releases.
@@ -54,6 +58,6 @@ After promotion, verify production health and confirm `dev` and `main` point to 
 ## Current verified state
 
 - Core CI includes a PostgreSQL 16 service, schema-owner migrations, a restricted runtime role, and authenticated cross-tenant isolation tests.
-- Neon has been selected, but no Neon project/branch provisioning or live Neon connection test has yet been verified.
+- The existing ESEKONE Marketplace Neon Free project contains `esekdb` (created 2026-11-30). Live role access, separate dev/production branches, migrations and managed database tests are not yet verified.
 - The web workspace has an OIDC sign-in bootstrap and live overview API integration; environment values and identity-provider registration are still required.
 - A passing CI run does not imply that managed database, OIDC, Vercel deployment, production-domain or backup setup has been completed.
