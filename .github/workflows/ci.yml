@@ -5,11 +5,15 @@ on:
   pull_request:
     branches: [dev, main]
   workflow_dispatch:
+concurrency:
+  group: quality-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 permissions:
   contents: read
 jobs:
   verify:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       postgres:
         image: postgres:16-alpine
@@ -34,13 +38,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - run: npm install
+      - run: npm install --no-fund
       - name: Create restricted runtime role
         run: |
           APP_PASSWORD="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}-integration"
           psql "$DATABASE_MIGRATION_URL" -v ON_ERROR_STOP=1 -c "CREATE ROLE esekone_app LOGIN PASSWORD '${APP_PASSWORD}'"
       - name: Apply migrations using schema-owner role
         run: npm run db:migrate
-      - run: npm run typecheck
+      # The production build runs TypeScript compilation; no separate duplicate typecheck.
       - run: npm test
       - run: npm run build
