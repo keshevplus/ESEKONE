@@ -4,7 +4,7 @@ ESEKONE uses Neon as its managed PostgreSQL provider. Keep development and produ
 
 ## Connection layout
 
-Create a dedicated Neon project for ESEKONE, then use two branches:
+Use the existing ESEKONE Neon project `neon-orange-helmet` and the newly created database `esekdb`. Keep the existing databases intact. Provision two isolated branches before any release:
 
 | ESEKONE environment | Neon branch | Purpose |
 | --- | --- | --- |
@@ -15,9 +15,9 @@ For each branch, configure two distinct database roles and connection strings:
 
 | Variable | Role / endpoint | Use |
 | --- | --- | --- |
-| `DATABASE_URL` | `esekone_app`, pooled endpoint (`-pooler`) | API runtime queries |
+| `DATABASE_URL` | `user`, pooled endpoint (`-pooler`) | API runtime queries |
 | `DATABASE_MIGRATION_URL` | `esekone_migrator`, direct endpoint (no `-pooler`) | Ordered schema migrations |
-| `DATABASE_APP_ROLE` | `esekone_app` | Expected runtime identity |
+| `DATABASE_APP_ROLE` | `user` | Expected runtime identity |
 
 Both URLs must point to the same Neon branch and database for a given environment. The app and migration roles must be different. Never use the migration-owner URL as the API's `DATABASE_URL`.
 
@@ -28,33 +28,33 @@ Neon's pooled endpoint is intended for application traffic. The direct endpoint 
 1. In the Neon Console, create/select the ESEKONE project and create the `dev` branch.
 2. Select the branch's database and owner role in **Connect**. Copy the direct (unpooled) connection string for initial setup.
 3. Connect with `psql` as the Neon owner. Use a password manager to generate two different high-entropy passwords; do not put them in Git, tickets, logs or chat.
-4. Create the two ESEKONE roles. Replace the password placeholders locally:
+4. Create the two ESEKONE roles in `esekdb`. `user` is a PostgreSQL keyword, so quote it in SQL. Do not create it using the Neon administrator-role option. The existing `esekone_app` name remains supported if consistently configured instead. Replace the password placeholders locally:
 
 ```sql
 CREATE ROLE esekone_migrator
   LOGIN PASSWORD '<unique-migration-password>'
   NOSUPERUSER NOCREATEDB NOCREATEROLE;
 
-CREATE ROLE esekone_app
+CREATE ROLE "user"
   LOGIN PASSWORD '<different-unique-runtime-password>'
   NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS;
 
-GRANT CONNECT ON DATABASE neondb TO esekone_migrator, esekone_app;
+GRANT CONNECT ON DATABASE esekdb TO esekone_migrator, "user";
 GRANT USAGE, CREATE ON SCHEMA public TO esekone_migrator;
-GRANT USAGE ON SCHEMA public TO esekone_app;
+GRANT USAGE ON SCHEMA public TO "user";
 REVOKE CREATE ON SCHEMA public FROM PUBLIC;
-REVOKE CREATE ON SCHEMA public FROM esekone_app;
+REVOKE CREATE ON SCHEMA public FROM "user";
 ```
 
-Use the actual database name selected in the Neon Console instead of `neondb`. If either role already exists, rotate its password with `ALTER ROLE` rather than creating a duplicate.
+Use the actual database name selected in the Neon Console if it differs from `esekdb`. If either role already exists, rotate its password with `ALTER ROLE` rather than creating a duplicate.
 
-5. In **Connect**, select `esekone_app`, enable connection pooling and copy that URL into the ESEKONE runtime `DATABASE_URL`.
+5. In **Connect**, select `user`, enable connection pooling and copy that URL into the ESEKONE runtime `DATABASE_URL`.
 6. Select `esekone_migrator`, disable connection pooling and copy that direct URL into `DATABASE_MIGRATION_URL`.
-7. Set `DATABASE_APP_ROLE=esekone_app`.
+7. Set `DATABASE_APP_ROLE=user`.
 8. Run the migration command from a trusted release environment:
 
 ```bash
-npm ci
+npm install --no-fund
 npm run db:migrate
 ```
 
@@ -71,7 +71,7 @@ SELECT current_database(), current_user, version();
 
 SELECT rolname, rolsuper, rolbypassrls, rolcreatedb, rolcreaterole
 FROM pg_roles
-WHERE rolname IN ('esekone_app', 'esekone_migrator');
+WHERE rolname IN ('user', 'esekone_migrator');
 
 SELECT tablename, rowsecurity, forcerowsecurity
 FROM pg_tables
@@ -80,9 +80,9 @@ ORDER BY tablename;
 ```
 
 Confirm that:
-- the application connection logs in as `esekone_app`;
+- the application connection logs in as `user`;
 - the migration connection logs in as `esekone_migrator`;
-- `esekone_app` is not a superuser, has no `BYPASSRLS`, and owns no application tables;
+- `user` is not a superuser, has no `BYPASSRLS`, and owns no application tables;
 - tenant tables have row-level security enabled and forced;
 - the API's `/health/ready` returns `200` with the configured runtime connection;
 - cross-tenant read and write denial tests pass against the provisioned Neon branch, not only the CI PostgreSQL service.
